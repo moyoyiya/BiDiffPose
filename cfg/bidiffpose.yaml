@@ -1,0 +1,102 @@
+# =============================================================================
+# BiDiffPose —— 多模态（RGB + 点云）训练配置
+# 入口脚本：train.py            数据集：BitDSSD
+#
+# 约定
+# ----
+# 1. 本文件是该流水线配置的唯一来源：数据路径、batch、epoch、lr、模型档位都在这里改。
+# 2. 下列字段是**派生量**，不写在本文件中，运行时由 utils/config.py::resolve_derived() 计算：
+#      model.dim / cond_dim / num_heads / head_dim / cond_head_dim / trans_layers / rot_layers
+#          ← 由 model.scale 解析（BiDiffPose/model_scale.py）
+#      dataset.axis_len
+#          ← 由 dataset.obj_size 计算（半对角线）
+#      scheduler.total_steps / warmup_steps
+#          ← 按 train.max_epoch、train.batch_size、dataset.train_dataset_size 预估；
+#            训练脚本拿到真实 dataloader 后会再算一次并落盘
+#      dataset.t_unit / depth_encoding / eval_mask
+#          ← 由 dataset.subset 决定（dataset/dataset_preprocessed_BitDSSD.py）
+# 3. 值写 null 表示「自动推导」：dataset.camera_json_path / bbox_json_path / axis_len
+# 4. 命令行可覆盖：--scale  --gpus  --tloss  --rloss  --train_ckpt_pth  --test_ckpt_pth
+# =============================================================================
+
+rd_seed: 2026
+gpus: "0"                    # 逗号分隔的设备号，多个时自动 DataParallel
+
+debug:
+  is_train_debug: false
+  max_train_batches: 10
+  is_val_debug: false
+  max_val_batches: 10
+  is_test_debug: false
+  max_test_batches: 10
+
+train:
+  batch_size: 32
+  num_workers: 16
+  max_epoch: 200
+  ckpt_pth: ""               # 断点续训（等价于 --train_ckpt_pth）
+  start_val_epoch: 0         # <=0 = 全程不走验证
+  val_interval: 1            # 每几个 epoch 验证一次
+  start_unfreeze: 1          # 从该 epoch 起解冻预训练编码器（<=0 = 全程冻结）
+  num_save_pth: 2            # 保留最近 N 个 epoch checkpoint
+
+test:
+  batch_size: 32
+  num_workers: 16
+  num_inference_steps: 20    # DDIM 采样步数
+  clip_sample: false         # 仅 DDIM.step 内把 x0 裁到 [-1, 1]，与训练无关
+  ens: 5                     # K 次采样 + medoid 集成（验证与测试同口径）
+  sym_disambiguation: true   # 卫星 180° 旋转对称：度量侧取 {R, R@diag(-1,-1,1)} 中更近者
+  ckpt: ""                   # 验证/测试用的 checkpoint（等价于 --test_ckpt_pth）
+
+aug:
+  add_img_noise: true        # 图像高斯噪声（dataset/augmentation.py）
+  add_pc_noise: true         # 点云抖动/丢点
+
+dataset:
+  dataset_root: data
+  dataset_name: BitDSSD      # 数据集目录名（{dataset_root}/BitDSSD）
+  subset: synthetic          # synthetic | real
+  layout: bitdssd            # auto | bitdssd | speedplus
+  depth_type: degraded       # ideal | degraded（仅 synthetic 生效）
+  # null = {root}/{name}/{subset}/cam_K_640x480.json ；可填绝对/相对路径覆盖
+  camera_json_path: null     # cam_K_512x512 | cam_K_640x480
+  # null = {root}/{name}/models/sate_3D_bbox_Zup_8vertex.json
+  bbox_json_path: null
+  obj_size: [1331.60, 450.00, 377.38]   # unit: mm
+  mesh_diameter: 1349.70     # 点云直径（sate_Zup.ply），mm；点云归一化尺度
+  axis_len: null             # null = 0.5 * sqrt(Σside²)，单位 mm
+  sample_num: 1024           # 每个样本的点数
+  train_dataset_size: 40000  # 仅用于预估 scheduler 步数
+  image_size: 256            # unit: px
+  img_norm: imagenet         # imagenet | pm1
+  npy_cache: true            # true = 读离线 npy 缓存（preprocess_v3），缺失则回退在线读取
+
+model:
+  scale: s3                  # <宽度字母><层数>，如 p2 / n1 / s3（见 BiDiffPose/model_scale.py）
+  num_classes: 2             # 未使用（ResNet 已去掉分类头）
+  tloss: 50.0                # 平移损失权重
+  rloss: 10.0                # 旋转损失权重
+  pc_dim: 1024               # DGCNN 输出维，必须与 BFI.pc_in_ch 一致
+  rgb_enc_pretrained: true   # ResNet18（ImageNet-1k）
+  pc_enc_pretrained: true    # DGCNN（ModelNet40）
+  freeze_rgb_encoder: true   # 训练初期冻结，train.start_unfreeze 之后解冻
+  freeze_pc_encoder: true
+
+optim:
+  optimizer: Adam            # Adam | RMSProp | SGD
+  lr: 0.0001
+  weight_decay: 0.0          # 用 Adam 时通常建议 0
+  beta1: 0.9
+  amsgrad: false
+  eps: 0.00000001
+
+scheduler:
+  name: LinearWarmup_CosineDecay   # LinearWarmup_CosineDecay | WarmupCooldown | StepLR | CyclicDecay
+  wc: [10, 20, 120]          # 仅 WarmupCooldown 使用：warmup / plateau / cooldown 的 epoch
+  warmup_ratio: 0.05         # warmup_steps = total_steps * warmup_ratio
+  min_lr_ratio: 0.01         # 余弦退火终点 = lr * min_lr_ratio
+
+ema:
+  is_ema: true
+  ema_rate: 0.999

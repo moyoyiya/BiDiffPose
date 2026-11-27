@@ -1,0 +1,106 @@
+# =============================================================================
+# BiDiffPose —— 纯视觉（RGB + bbox）训练配置
+# 入口脚本：train_on_speedplus.py     数据集：SPEED+
+#
+# 约定
+# ----
+# 1. 本文件是该流水线配置的唯一来源：数据路径、batch、epoch、lr、模型档位都在这里改。
+# 2. 下列字段是**派生量**，不写在本文件中，运行时由 utils/config.py::resolve_derived() 计算：
+#      model.dim / cond_dim / num_heads / head_dim / cond_head_dim / trans_layers / rot_layers
+#          ← 由 model.scale 解析（BiDiffPose/model_scale.py）
+#      dataset.axis_len
+#          ← 由 dataset.obj_size 计算（SPEED+ 无 8 顶点 bbox，仅可视化用）
+#      scheduler.total_steps / warmup_steps
+#          ← 按 train.max_epoch、train.batch_size、dataset.train_dataset_size 预估；
+#            训练脚本拿到真实 dataloader 后会再算一次并落盘
+# 3. 值写 null 表示「自动推导」：dataset.camera_json_path / bbox_json_path
+# 4. 命令行可覆盖：--scale  --gpus  --tloss  --rloss  --train_ckpt_pth  --test_ckpt_pth
+# 5. 数据集模块还支持若干可选开关（不写则用代码默认值）：
+#      dataset.crop_cache: auto | on | off      预裁剪缓存（tools/build_speedplus_crop_cache.py）
+#      dataset.aug_on_crop: true                在裁剪后的小图上做增强
+#      dataset.cv2_threads: 1                   cv2 线程数（也可用环境变量 BDP_CV2_THREADS）
+#      aug.spnv2_brightness_contrast / spnv2_random_erase / spnv2_solar_flare / spnv2_blur / spnv2_noise: true
+# =============================================================================
+
+rd_seed: 2026
+gpus: "0"                    # 逗号分隔的设备号，多个时自动 DataParallel
+
+debug:
+  is_train_debug: false
+  max_train_batches: 10
+  is_val_debug: false
+  max_val_batches: 10
+  is_test_debug: false
+  max_test_batches: 10
+
+train:
+  batch_size: 32
+  num_workers: 16
+  max_epoch: 200
+  ckpt_pth: ""               # 断点续训（等价于 --train_ckpt_pth）
+  start_val_epoch: 0         # <=0 = 全程不走验证
+  val_interval: 1            # 每几个 epoch 验证一次
+  start_unfreeze: 1          # 从该 epoch 起解冻 ResNet18 全量训练（<=0 = 全程冻结）
+  num_save_pth: 2            # 保留最近 N 个 epoch checkpoint
+
+test:
+  batch_size: 32
+  num_workers: 16
+  num_inference_steps: 20    # DDIM 采样步数
+  clip_sample: false         # 仅 DDIM.step 内把 x0 裁到 [-1, 1]，与训练无关
+  ens: 5                     # K 次采样 + medoid 集成（验证与测试同口径）
+  sym_disambiguation: false  # SPEED+ 星体非对称，不做对称消歧
+  ckpt: ""                   # 验证/测试用的 checkpoint（等价于 --test_ckpt_pth）
+  # SPNv2 TEST.SPEED_THRESHOLD_*：lightbox / sunlamp 低于阈值的项记 0，synthetic 不启用
+  speed_threshold_q: 0.169       # deg
+  speed_threshold_t: 0.002173    # ||dt|| / ||t||
+
+aug:
+  add_img_noise: false       # 图像高斯噪声（dataset/augmentation.py）
+  add_pc_noise: false        # 纯视觉流水线无点云
+  spnv2: true                # SPEED+ 专用增强（亮度/对比度、随机擦除、太阳耀斑、模糊、噪声）
+  spnv2_p: 0.5               # 每个增强项的触发概率
+  spnv2_blur_impl: glass     # glass | gaussian（gaussian 更快）
+
+dataset:
+  dataset_root: data
+  dataset_name: speedplus
+  subset: synthetic          # synthetic | lightbox | sunlamp
+  layout: auto               # auto | bitdssd | speedplus
+  depth_type: degraded       # 仅 bitdssd 布局使用；SPEED+ 无深度图
+  # null = {root}/{name}/camera.json
+  camera_json_path: null
+  bbox_json_path: ""         # SPEED+ 无 8 顶点 bbox，可视化时只画坐标轴
+  obj_size: [1085.4, 1066.9, 321.5]   # tango 模型 11 点包围范围，单位 mm
+  mesh_diameter: 519.6       # 点云归一化尺度，mm
+  sample_num: 1024           # 每个样本的点数
+  train_dataset_size: 47966  # 仅用于预估 scheduler 步数
+  image_size: 256            # unit: px
+  img_norm: imagenet         # imagenet（与 rgb_enc_pretrained 配套）| pm1
+
+model:
+  scale: s3                  # <宽度字母><层数>，如 p2 / n1 / s3（见 BiDiffPose/model_scale.py）
+  num_classes: 2             # 未使用（ResNet 已去掉分类头）
+  tloss: 50.0                # 平移损失权重
+  rloss: 10.0                # 旋转损失权重
+  pc_dim: 1024               # BFI.pc_in_ch，纯视觉流水线不使用点云但 BFI 仍按此建层
+  rgb_enc_pretrained: true   # ImageNet-1k 预训练 ResNet18（需 dataset.img_norm: imagenet）
+  freeze_rgb_encoder: false  # SPEED+ 从第一轮起就全量训练
+
+optim:
+  optimizer: Adam            # Adam | RMSProp | SGD
+  lr: 0.0001
+  weight_decay: 0.0          # 用 Adam 时通常建议 0
+  beta1: 0.9
+  amsgrad: false
+  eps: 0.00000001
+
+scheduler:
+  name: LinearWarmup_CosineDecay   # LinearWarmup_CosineDecay | WarmupCooldown | StepLR | CyclicDecay
+  wc: [10, 20, 120]          # 仅 WarmupCooldown 使用：warmup / plateau / cooldown 的 epoch
+  warmup_ratio: 0.05         # warmup_steps = total_steps * warmup_ratio
+  min_lr_ratio: 0.01         # 余弦退火终点 = lr * min_lr_ratio
+
+ema:
+  is_ema: true
+  ema_rate: 0.999

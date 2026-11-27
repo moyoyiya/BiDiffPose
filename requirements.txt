@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# BiDiffPose dependencies
+#
+# 本文件由 conda 环境 `bdp` 的实际安装状态导出（pip freeze），导出日期 2026-11-27
+#   Python       3.9.0
+#   GPU          NVIDIA GeForce RTX 3090 Ti / 驱动 570.211.01（CUDA 12.8）
+#   torch        2.8.0+cu128      torchvision 0.23.0+cu128
+#
+# 完整环境快照（302 个包，含 ROS2 / rqt / nav2 等与本项目无关的包）：
+#   requirements.bdp-full.txt
+# 重新导出完整快照：
+#   conda run -n bdp pip freeze > requirements.bdp-full.txt
+#
+# 安装步骤：
+#   conda create -n bdp python=3.9 -y
+#   conda activate bdp
+#   # 1) 先按本机 CUDA 版本安装 PyTorch（索引地址四选一），再装其余依赖
+#   pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
+#   pip install -r requirements.txt
+#
+# PyTorch 索引地址（--index-url，cuXXX 按驱动支持的 CUDA 版本替换）：
+#   CUDA 12.8 -> https://download.pytorch.org/whl/cu128
+#   CUDA 12.1 -> https://download.pytorch.org/whl/cu121
+#   CUDA 11.8 -> https://download.pytorch.org/whl/cu118
+#   仅 CPU    -> https://download.pytorch.org/whl/cpu
+#
+# 说明：torch / torchvision 与 CUDA 强绑定，故不在此处硬编码 wheel 源，
+#       仅以注释形式记录实际使用的版本（见下方两行）。
+#       其余包版本均为 bdp 环境中的实际版本。
+# ---------------------------------------------------------------------------
+
+# --- 深度学习框架 ---
+# torch==2.8.0+cu128        # torch.amp.GradScaler / autocast(device_type=...)
+# torchvision==0.23.0+cu128 # ResNet18 + ImageNet-1k 预训练权重
+diffusers==0.36.0           # DDPMScheduler / DDIMScheduler
+timm==1.0.22                # DropPath
+
+# --- 数据与几何 ---
+numpy==2.0.2
+scipy==1.13.1               # 旋转矩阵 / 四元数转换
+# 无图形界面机器可改用 opencv-python-headless==5.0.0.93；二者不可同时安装
+opencv-python==4.12.0.88
+Pillow==11.3.0
+open3d==0.19.0              # 点云写出（utils/functions.py）
+
+# --- 训练与配置 ---
+tensorboard==2.21.0         # torch.utils.tensorboard.SummaryWriter
+yacs==0.1.8                 # CfgNode 配置
+tqdm==4.67.1

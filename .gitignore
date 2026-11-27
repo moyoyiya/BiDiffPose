@@ -1,0 +1,23 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 训练 / 测试产物
+workingdir/
+runs/
+*.log
+
+# 数据集与权重（体积大，不入库）
+data/*
+!data/.gitkeep
+weights/*
+!weights/dgcnn
+weights/dgcnn/*
+!weights/dgcnn/README.md
+
+# 其它
+.DS_Store
+.idea/
+.vscode/
+*.egg-info/
