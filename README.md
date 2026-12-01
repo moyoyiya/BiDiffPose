@@ -137,7 +137,22 @@ python tools/build_speedplus_crop_cache.py --root data/speedplus --size 512 --wo
 
 ## Pretrained Weights
 
-> **Coming soon.** The BiDiffPose pretrained checkpoints will be released here.
+The BiDiffPose checkpoints trained on BitDSSD and SPEED+ are released on Google Drive:
+
+| Pipeline | Dataset | Checkpoint | Size | Download |
+| --- | --- | --- | --- | --- |
+| RGB-D | BitDSSD (synthetic) | `bdp_on_bitdssd.pth` | 319 MiB | [Google Drive](https://drive.google.com/file/d/1mCFoWD3wG00Id9SZjgmFNGSec4eteVwg/view?usp=drive_link) |
+| RGB-only | SPEED+ (synthetic) | `bdp_on_speedplus.pth` | 415 MiB | [Google Drive](https://drive.google.com/file/d/187Usfb-4O888xXEaI9cDfi2KOvGuVJxi/view?usp=drive_link) |
+
+The Google Drive files are **inference-only** checkpoints: model weights and the EMA shadow weights. `test.py` / `test_on_speedplus.py` only read `ckpt["model"]` (and `ckpt["ema"]` when `cfg.ema.is_ema=true`). Put them under `workingdir/weights/` — any path works, it only has to be passed to `--test_ckpt_pth`:
+
+```
+BiDiffPose/
+└── workingdir/
+    └── weights/
+        ├── bdp_on_bitdssd.pth
+        └── bdp_on_speedplus.pth
+```
 
 The third-party weights below are only needed to build / train the model:
 
@@ -151,16 +166,16 @@ The SPEED+ pipeline does not need the DGCNN weights.
 
 ## Inference
 
-Put the checkpoint under `workingdir/` and run the commands below. Our pretrained checkpoints are **coming soon**; a checkpoint from your own training run works the same way.
+Download a checkpoint as described in [Pretrained Weights](#pretrained-weights) — a checkpoint from your own training run works the same way — and pass it with `--test_ckpt_pth`:
 
 ```bash
 # BitDSSD test set
 python test.py --gpus 0 --subset synthetic \
-    --test_ckpt_pth path/to/ckpt.pth
+    --test_ckpt_pth workingdir/weights/bdp_on_bitdssd.pth
 
 # SPEED+ (synthetic / lightbox / sunlamp in one run)
 python test_on_speedplus.py --gpus 0 \
-    --test_ckpt_pth path/to/ckpt.pth
+    --test_ckpt_pth workingdir/weights/bdp_on_speedplus.pth
 ```
 
 Results are written to `workingdir/{exp_name}/test/`:
@@ -194,6 +209,8 @@ Resume from a checkpoint:
 python train.py --gpus 0 \
     --train_ckpt_pth workingdir/<exp>/train/<timestamp>/ckpts/epoch50.pth
 ```
+
+> Resuming needs the full training state (`optimizer` / `scheduler` / `scaler` / `epoch`) that `train.py` writes during training; when it is missing, the run continues from the weights but restarts the optimizer and LR schedule. The published checkpoints are inference-only, so use them as an initialization for fine-tuning rather than as a resume target.
 
 
 ## Citation
